@@ -1,26 +1,124 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+/*
+ * The app is deliberately light-only. The scaffold's prefers-color-scheme
+ * block was removed rather than left half-wired: every surface below is an
+ * explicit light colour, so honouring a dark OS setting would have produced
+ * dark chrome around a white page. A real dark theme is a scoped follow-up,
+ * not a one-line media query.
+ */
+body {
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/*
+ * Typography for TipTap's contenteditable surface. Tailwind resets heading and
+ * list styles globally, so the editor needs them put back explicitly —
+ * otherwise an H1 and a list look identical to a paragraph and "formatting
+ * persisted correctly" is impossible to see.
+ *
+ * Hand-rolled rather than pulling in @tailwindcss/typography: this is ~30 lines
+ * against a plugin whose defaults would then need overriding anyway.
+ */
+.prose-editor {
+  color: var(--color-slate-800);
+  line-height: 1.7;
+}
+
+.prose-editor > * + * {
+  margin-top: 0.75em;
+}
+
+.prose-editor h1 {
+  font-size: 1.875rem;
+  font-weight: 700;
+  line-height: 1.25;
+  margin-top: 1.2em;
+  color: var(--color-slate-900);
+}
+
+.prose-editor h2 {
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.3;
+  margin-top: 1.2em;
+  color: var(--color-slate-900);
+}
+
+.prose-editor h3 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.4;
+  margin-top: 1.1em;
+  color: var(--color-slate-900);
+}
+
+.prose-editor ul,
+.prose-editor ol {
+  padding-left: 1.5rem;
+}
+
+.prose-editor ul {
+  list-style-type: disc;
+}
+
+.prose-editor ol {
+  list-style-type: decimal;
+}
+
+.prose-editor li {
+  margin-top: 0.25em;
+}
+
+.prose-editor li p {
+  margin: 0;
+}
+
+.prose-editor blockquote {
+  border-left: 3px solid var(--color-slate-300);
+  padding-left: 1rem;
+  color: var(--color-slate-600);
+  font-style: italic;
+}
+
+.prose-editor code {
+  background: var(--color-slate-100);
+  border-radius: 0.25rem;
+  padding: 0.1em 0.3em;
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 0.875em;
+}
+
+.prose-editor pre {
+  background: var(--color-slate-900);
+  color: var(--color-slate-100);
+  border-radius: 0.5rem;
+  padding: 0.75rem 1rem;
+  overflow-x: auto;
+}
+
+.prose-editor pre code {
+  background: none;
+  color: inherit;
+  padding: 0;
+}
+
+.prose-editor hr {
+  border: none;
+  border-top: 1px solid var(--color-slate-200);
+  margin: 1.5em 0;
+}
+
+/* Placeholder for a genuinely empty document. */
+.prose-editor p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: var(--color-slate-400);
+  float: left;
+  height: 0;
+  pointer-events: none;
 }
