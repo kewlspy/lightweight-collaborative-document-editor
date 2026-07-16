@@ -1,55 +1,65 @@
 # Deployment Notes
 
-Quick reference for how this project gets from local code to a live URL.
-Written so Claude Code (or a reviewer) can follow the same steps again if
-needed.
+How this project gets from local code to a live URL.
+
+> **Status: not deployed.** The build is deploy-ready and the app already runs
+> against the production Neon database, but the Vercel project has not been created,
+> so there is no verified live URL. See `SUBMISSION.md`.
 
 ## GitHub
 
-1. Repo: [paste GitHub repo URL once created]
-2. `.gitignore` excludes: `.env`, `node_modules`, `.next`, `dev.db` (local
-   SQLite file), and any other local-only artifacts
-3. Commits should be incremental per feature (schema → auth → CRUD →
-   editor → sharing → upload → tests), not one bulk commit
-4. Deployed branch: `main`
+1. Repo: https://github.com/kewlspy/lightweight-collaborative-document-editor
+2. `.gitignore` excludes `.env` (all `.env*` except `.env.example`), `node_modules`,
+   `.next`, `.vercel`, and the generated Prisma client (`src/generated/`, rebuilt by
+   `postinstall`).
+3. Commits are incremental per feature: schema+seed → auth/CRUD/editor/sharing/upload
+   → tests+docs.
+4. Deployed branch: `main`.
 
 ## Vercel
 
-1. Project linked to the GitHub repo above, auto-deploys on push to `main`
-2. Environment variables set in Vercel project settings (Project →
-   Settings → Environment Variables), **not** committed to the repo:
-   - `DATABASE_URL` — production database connection string
-   - `SESSION_SECRET` — session signing secret
-   - [any others added during the build]
-3. Build command: `next build` (default) — confirm `prisma generate` runs
-   as part of install/build (add a `postinstall` script if it doesn't
-   happen automatically: `"postinstall": "prisma generate"`)
-4. Production database: SQLite does not persist on Vercel's serverless
-   filesystem between requests, so production uses [Turso/libSQL or Neon
-   Postgres — fill in which]. Run `npx prisma migrate deploy` and the seed
-   script against that production database before considering deploy done.
+1. Link the project to the GitHub repo above; auto-deploys on push to `main`.
+2. Environment variables (Project → Settings → Environment Variables), **not**
+   committed:
+   - `DATABASE_URL` — Neon connection string. Use the **pooled** endpoint here
+     (hostname contains `-pooler`); serverless functions open many short-lived
+     connections and will exhaust a direct endpoint.
+   - `SESSION_SECRET` — 32+ random chars (`openssl rand -base64 32`). Use a
+     *different* value from local dev.
+3. Build command: default (`npm run build`), which is
+   `prisma migrate deploy && next build` — this is what applies migrations at deploy
+   time. `prisma generate` runs via `postinstall`.
+4. Production database: Neon Postgres. SQLite doesn't persist on Vercel's serverless
+   filesystem, and Turso was rejected because `prisma migrate deploy` doesn't work
+   against it (see `ARCHITECTURE.md`).
+5. Seed the production database once after the first successful deploy:
+   `DATABASE_URL="<neon-url>" npm run db:seed` — the seed is idempotent (upserts), so
+   re-running it is safe.
+
+### Migrations note
+
+`migrate deploy` only *applies* existing migration files; it never generates them.
+New schema changes need `npx prisma migrate dev` locally (committing the generated
+SQL) before a deploy can apply them.
 
 ## Post-Deploy Verification Checklist
 
-Run this in an incognito/private browser window against the live URL —
-not localhost — before calling the deployment done:
+Run in an incognito window against the live URL — not localhost:
 
-- [ ] Login screen loads, seeded users are selectable
+- [ ] Login screen loads, three seeded users are selectable
 - [ ] Log in as Alice, create a new document
-- [ ] Apply formatting (bold/italic/underline/heading/list), reload the
-      page, confirm formatting persisted
+- [ ] Apply bold/italic/underline/heading/list, reload, confirm formatting persisted
 - [ ] Upload a `.txt` or `.md` file, confirm it becomes a new document
-- [ ] Share the document with Bob
-- [ ] Open a second incognito session, log in as Bob, confirm the shared
-      doc appears under "Shared with me"
-- [ ] Log in as Carol (no docs), confirm the empty state renders cleanly
-- [ ] Attempt to hit a document API route directly by ID as a user with no
-      access — confirm a 403, not a 200 with data
+- [ ] Share a document with Carol
+- [ ] Second incognito session as Carol → doc appears under "Shared with me"
+- [ ] Log in as Carol fresh (before sharing) → empty state renders cleanly
+- [ ] As Carol, open a document URL she has no access to → **403**, not 200
+- [ ] `curl` the API directly with Carol's cookie → **403**, not 200 with data
+- [ ] Confirm cookies are `Secure` in production (they are, when `NODE_ENV=production`)
 
 ## Credentials
 
-Vercel and GitHub credentials/tokens are provided directly by [name] and
-are not stored in this repo or its documentation. If Claude Code needs a
-credential mid-build, it should ask for the specific thing needed (e.g.
-"GitHub remote URL to push to" or "Vercel project token") rather than
-guessing or fabricating one.
+GitHub and Vercel credentials are provided directly by the project owner and are not
+stored in this repo. If a credential is needed mid-build, ask for the specific thing
+(e.g. "GitHub token with `repo` scope" or "Vercel project token") rather than
+guessing.

@@ -2,59 +2,116 @@
 
 ## Tools Used
 
-- [e.g., Claude Code — for scaffolding the Next.js app, Prisma schema, and
-  API routes]
-- [e.g., Claude.ai (chat) — for planning scope and drafting these docs]
-- [Anything else: Copilot, ChatGPT, v0, etc.]
+- **Claude Code (Opus 4.8)** — the whole build: scaffolding, Prisma schema and seed,
+  auth, API routes, the TipTap editor, sanitization, and the test suite. Used
+  agentically: it ran the commands, read the errors, and iterated.
+- No other AI tools. No Copilot, no v0.
 
 ## Where AI Materially Sped Things Up
 
-- **Scaffolding:** [e.g., "Generating the initial Next.js + Prisma project
-  structure and CRUD API routes saved probably 45–60 minutes of boilerplate."]
-- **Editor integration:** [e.g., "TipTap's API surface is not something I had
-  memorized; AI got me to a working toolbar (bold/italic/underline/headings/
-  lists) in one pass instead of reading docs from scratch."]
-- **Test scaffolding:** [e.g., "AI wrote the initial test file structure and
-  mocking setup for the access-control test; I rewrote the actual assertions."]
-- **Documentation drafting:** [e.g., "First drafts of this file, the README,
-  and the architecture note."]
+- **Scaffolding and boilerplate.** Project setup, Prisma schema, CRUD route handlers,
+  and the Tailwind-ish UI shell — probably 45–60 minutes of typing collapsed into a
+  few minutes.
+- **Editor integration.** TipTap's v3 API surface isn't something worth memorising.
+  Getting a working toolbar (bold/italic/underline/H1–H3/lists) plus autosave in one
+  pass beat reading docs from scratch.
+- **Checking its own assumptions against reality.** The most valuable use wasn't
+  generation — it was verification. See below.
+- **Documentation drafting.** First drafts of this file, the README, and the
+  architecture note.
 
 ## What I Changed or Rejected
 
-Be specific — this is the part reviewers actually care about.
+These are actual decisions from this build, in the order they came up.
 
-- **[Example] Rejected:** AI's first pass at the sharing model stored
-  permissions as a boolean `isShared` flag on the Document itself rather than
-  a proper join table. That would only support sharing with one user at a
-  time, which fails the "share with another user" requirement in a way that's
-  easy to miss in a quick demo. I replaced it with a `DocumentShare` join
-  table.
-- **[Example] Changed:** AI-generated autosave used a `setInterval` polling
-  approach. I changed it to a debounced save-on-change, which is more correct
-  and avoids overwriting newer edits with stale state on save collision.
-- **[Example] Rejected:** AI suggested storing document content as raw HTML
-  strings directly in query params for a "quick share link" feature. Cut
-  entirely — XSS risk and out of scope for the exercise.
-- [Add real examples once the build happens — this section should reflect
-  actual decisions made, not hypothetical ones.]
+- **Rejected: the stack as originally specified — SQLite locally + Turso in prod.**
+  The first instinct was to just do it. Checking current docs first showed
+  `prisma migrate deploy` **is not supported against Turso** (libSQL is HTTP-only;
+  Prisma's migration engine can't drive it — "coming soon" since April 2025, still
+  absent at Prisma 7.8). Since the brief explicitly required `migrate deploy` to run
+  cleanly at deploy time, the specified stack couldn't satisfy the specified
+  requirement. Compounding it: Prisma migrations are dialect-specific, so
+  "SQLite locally, Postgres in prod" silently means two divergent migration
+  histories. Switched to Postgres in both, deliberately, with the reasoning written
+  down. **This is the decision most likely to have quietly broken the deploy.**
+
+- **Rejected: Next.js 14 as specified.** 14.2.35 carries four unfixable-in-14 `npm
+  audit` highs. Verified TipTap 3 supports React 19 before proposing the move, so the
+  swap cost nothing. Moved to Next 16.
+
+- **Changed: middleware-based route protection.** The brief said "middleware to
+  protect authenticated routes," and the obvious AI-shaped output is a `middleware.ts`
+  that checks auth and calls it done. Two problems, both found by reading the Next 16
+  docs bundled in `node_modules` rather than trusting training data: (1) Next 16
+  renamed `middleware.ts` to **`proxy.ts`**, so the file would have been silently
+  ignored — which is exactly what happened on the first attempt, and the tell was
+  `/` redirecting to `/documents` instead of `/login`; (2) Next's own docs say proxy
+  "should not be used as a full session management or authorization solution." So the
+  proxy became an optimistic redirect only, and real authorization moved into a DAL
+  that every route re-checks. **The brief's instruction, implemented literally, would
+  have produced auth theatre.**
+
+- **Changed: the DAL's 403 vs 404 behaviour.** The first version collapsed
+  "not found" and "no access" into a single null — defensible security practice
+  (don't confirm ids exist), but it contradicted the brief's explicit 403
+  requirement. Rewrote it as a discriminated union so routes return a real 403, and
+  documented why the leak is acceptable here (cuids can't be enumerated).
+
+- **Rejected: relying on TipTap to sanitize.** ProseMirror's schema drops unknown
+  tags on render, which makes client-side XSS *look* handled. But the upload path
+  writes to the database without passing through the editor, and Markdown permits raw
+  inline HTML — so `marked` alone would store a live `<script>`. Added server-side
+  sanitization to a fixed allowlist with **no attributes** on every write path, and a
+  test that pins it.
+
+- **Changed: autosave save-ordering.** The straightforward implementation fires a
+  PATCH per debounce and sets "Saved" on response. Under a slow network an earlier
+  response can land after a newer one and mark stale state as saved. Added a
+  sequence guard so superseded responses are ignored.
+
+- **Fixed: a test that would have passed for the wrong reason.** The access-control
+  tests initially ran green — but React's `cache()` memoizes per render pass, and
+  outside a render there's no pass to scope to, so the first test's session was
+  pinned for the whole file and *every* test was silently running as the same user.
+  A test suite that passes for the wrong reason is worse than no suite. Stubbed
+  `cache()` in the setup.
+
+- **Deleted: the model's own scaffolding noise.** `create-next-app` generated a
+  README and dark-mode CSS that didn't match the app; the `prefers-color-scheme`
+  block was removed rather than left half-wired, and the README replaced.
 
 ## How I Verified Correctness, UX, and Reliability
 
-- **Correctness:** [e.g., "Ran the access-control test suite; also manually
-  tested the specific case of a non-owner, non-shared user hitting a
-  document's API route directly by ID to confirm the 403 actually fires,
-  not just the UI hiding the link."]
-- **UX:** [e.g., "Manually walked through create → edit → format → reload →
-  confirm formatting persisted, in a fresh incognito session against the
-  deployed build, not just localhost."]
-- **Reliability:** [e.g., "Tested the deployed app with two seeded users in
-  two separate browser sessions simultaneously to confirm sharing worked
-  against the production database, not just an in-memory dev state."]
+- **Correctness:** 14 automated tests against the **real database** and the **real
+  route handlers**, faking only the cookie jar — mocking Prisma would mostly prove
+  the mock was configured right. Separately, before the suite existed, a throwaway
+  script drove the running dev server with genuinely-signed cookies and asserted 22
+  behaviours end-to-end (401 unauthenticated, 401 forged cookie, 200 owner, 200
+  shared, **403 stranger on GET/PATCH/DELETE**, 403 collaborator delete/re-share,
+  400 empty title, 404 missing, script tags stripped, 403 on the HTML page too).
+- **The specific thing the brief asked about** — a user who is neither owner nor
+  shared-with hitting the API directly by document ID — was checked with a real HTTP
+  request carrying a real signed cookie, not by observing that the UI hides the link.
+- **UX:** the app was run and driven for real; the documents list, "Shared with me"
+  split, badges, and seeded content were verified server-side rendered rather than
+  assumed.
+- **Reliability:** every step was run against the production Neon database from the
+  start, so "works locally, dies in prod" had nowhere to hide. Migrations and seed
+  were applied to the real database and the resulting rows read back.
+- **Honest gap:** the Vercel deployment was **not** completed, so the live URL is
+  unverified and is reported as such rather than claimed. The editor's rich-text
+  behaviour was verified through the API and SSR output; the client-side typing
+  experience was exercised manually in the browser, not by an automated browser test.
 
 ## Overall Take
 
-[1–3 sentences on how you used AI in this exercise — e.g., "AI was most
-useful for velocity on well-trodden ground (CRUD scaffolding, editor
-wiring) and least useful (or actively wrong) on the parts requiring
-product judgment about scope and correctness, like the sharing data
-model — those needed direct review and, in one case, a rewrite."]
+AI was fastest on well-trodden ground — CRUD scaffolding, editor wiring, Tailwind
+markup — and most valuable in an unglamorous way: checking its own defaults against
+the actual installed versions instead of its training data. Every genuinely important
+decision here went *against* the first plausible answer — the specified database
+stack couldn't meet the specified requirement, the specified Next version was stale,
+and the specified middleware approach would have produced security theatre. The
+failure mode to guard against isn't AI writing broken code; it's AI writing
+confident, plausible code that demos perfectly and is wrong underneath — which is
+exactly what the access-control tests, and the one that was passing for the wrong
+reason, exist to catch.

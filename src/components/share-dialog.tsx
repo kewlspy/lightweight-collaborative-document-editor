@@ -17,29 +17,44 @@ export function ShareDialog({
   const [loading, setLoading] = useState(true);
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Bumped after a share/revoke to re-run the fetch below. */
+  const [version, setVersion] = useState(0);
 
-  async function load() {
-    try {
-      const res = await fetch(`/api/documents/${documentId}/shares`);
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        setError(data.error ?? "Could not load sharing details.");
-        return;
-      }
-      const data = await res.json();
-      setShares(data.shares);
-      setCandidates(data.candidates);
-    } catch {
-      setError("Network error loading sharing details.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
+  // The effect owns the fetch so it can cancel: without the `active` guard a
+  // response landing after the dialog closes would set state on an unmounted
+  // component.
   useEffect(() => {
-    void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [documentId]);
+    let active = true;
+
+    (async () => {
+      try {
+        const res = await fetch(`/api/documents/${documentId}/shares`);
+        if (!active) return;
+
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          if (!active) return;
+          setError(data.error ?? "Could not load sharing details.");
+          return;
+        }
+
+        const data = await res.json();
+        if (!active) return;
+        setShares(data.shares);
+        setCandidates(data.candidates);
+      } catch {
+        if (active) setError("Network error loading sharing details.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [documentId, version]);
+
+  const reload = () => setVersion((v) => v + 1);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -63,7 +78,7 @@ export function ShareDialog({
         setError(data.error ?? "Could not share the document.");
         return;
       }
-      await load();
+      reload();
     } catch {
       setError("Network error while sharing.");
     } finally {
@@ -84,7 +99,7 @@ export function ShareDialog({
         setError(data.error ?? "Could not remove access.");
         return;
       }
-      await load();
+      reload();
     } catch {
       setError("Network error while removing access.");
     } finally {
