@@ -1,0 +1,63 @@
+// Collaborative document editor — data model.
+// See ARCHITECTURE.md for why sharing is single-tier.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id        String   @id @default(cuid())
+  name      String
+  email     String   @unique
+  createdAt DateTime @default(now())
+
+  ownedDocuments Document[]      @relation("DocumentOwner")
+  sharedWithMe   DocumentShare[] @relation("ShareRecipient")
+}
+
+model Document {
+  id      String @id @default(cuid())
+  title   String
+  /// TipTap-serialized HTML. Sanitized on the way in; never rendered
+  /// with dangerouslySetInnerHTML outside the editor.
+  content String @default("")
+
+  ownerId String
+  owner   User   @relation("DocumentOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  shares DocumentShare[]
+
+  @@index([ownerId])
+}
+
+model DocumentShare {
+  id String @id @default(cuid())
+
+  documentId String
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  sharedWithUserId String
+  sharedWithUser   User   @relation("ShareRecipient", fields: [sharedWithUserId], references: [id], onDelete: Cascade)
+
+  permission Permission @default(EDIT)
+  createdAt  DateTime   @default(now())
+
+  // A document can only be shared with a given user once.
+  @@unique([documentId, sharedWithUserId])
+  @@index([sharedWithUserId])
+}
+
+/// Single-tier by design: a share grants read+write. A VIEW tier is the
+/// first thing to add next — see ARCHITECTURE.md. The enum has one member
+/// so the schema states exactly what is enforced, with no dead branch.
+enum Permission {
+  EDIT
+}

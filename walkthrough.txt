@@ -1,0 +1,8 @@
+Walkthrough video (3–5 min): [paste unlisted Loom or YouTube URL here]
+
+Covers:
+- Main user flow (create → edit/format → save/reload → share)
+- What works end to end
+- What was intentionally deprioritized
+- Key implementation decisions
+- How AI supported the workflow
